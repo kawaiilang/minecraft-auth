@@ -2,18 +2,18 @@
 
 [English](README.md) | 日本語
 
-Linux の Minecraft Java Edition 用の認証ヘルパーです。Microsoft のデバイスコードでログインし、アカウントを GNOME Keyring に保存します。ランチャーが用意した Java の起動コマンドに、封印した無名ファイル記述子を介して認証情報を渡します。
+Linux 向けの Minecraft Java Edition 認証ヘルパーです。Microsoft のデバイスコードでログインし、アカウントを GNOME Keyring に保存したうえで、変更不可に保護した無名ファイルディスクリプタ経由で Java に認証情報を渡します。インスタンス、クラスパス、ゲーム引数はゲームランチャー側が用意します。
 
-## 手元で使う
+## ローカルで実行する
 
-ログインには、空でないパスワードで保護した永続的な既定の GNOME キーリングとデスクトップセッションが必要です。x86_64 または aarch64 Linux では、このリポジトリ内で次のコマンドを実行すると、Nix が Python と GUI の依存関係を用意します。
+ログインには、デスクトップセッションと、パスワードで保護された永続的なデフォルトの GNOME Keyring が必要です。x86_64 または aarch64 Linux では、このリポジトリのディレクトリで次のコマンドを実行すると、Nix が Python と GUI の依存関係を自動で用意します。
 
 ```sh
 nix run . -- --help
 nix run . -- login
 ```
 
-Python でインストールする場合は 3.10 以降を使います。GUI を使う場合は Zenity と xdg-open も用意してください。
+Python 環境に直接インストールする場合は、Python 3.10 以降を使用してください。オプションの GUI を使う場合は Zenity と xdg-open も必要です。
 
 ```sh
 python3 -m venv .venv
@@ -23,16 +23,16 @@ python3 -m venv .venv
 .venv/bin/minecraft-auth status
 ```
 
-Linux ユーザーごとに1アカウントを登録できます。`minecraft-auth --gui` で管理画面を開き、`minecraft-auth logout` でローカルの登録を削除できます。ランチャーからはゲームディレクトリ内で `minecraft-auth launch -- /absolute/path/to/java ...` に通常の Java 引数とゲーム引数を渡します。ユーザー名、UUID、アクセストークンはヘルパーが設定します。
+Linux ユーザーごとに 1 つのアカウントを登録できます。デスクトップから管理するには `minecraft-auth --gui` を、ローカルに保存されたアカウントを削除するには `minecraft-auth logout` を実行します。ランチャーと連携する場合は、ゲームディレクトリ内で `minecraft-auth launch -- /absolute/path/to/java ...` のように、ランチャーの通常の Java 引数とゲーム引数を渡して実行します。ユーザー名、UUID、アクセストークンはヘルパーが自動で付与します。
 
 ## テスト
 
-`nix flake check` でパッケージのビルド、テスト、Lint・型チェック・ワークフロー監査を一括実行できます。Nix ファイルの整形には `nix fmt`、同じツール構成の開発シェルには `nix develop` を使えます。シェルで direnv フックを有効にしている場合は、リポジトリのルートで `direnv allow` を実行すると、以後このディレクトリに入るたびに開発環境が自動で読み込まれます。
+`nix flake check` を実行すると、パッケージのビルド、テスト、Lint、型チェック、ワークフローのセキュリティ監査を一括で行えます。Nix ファイルの整形には `nix fmt` を、同じ Python 環境とチェックツールを備えた開発シェルに入るには `nix develop` を使えます。シェルで direnv フックを有効にしている場合は、リポジトリのルートで `direnv allow` を実行しておくと、以降このディレクトリに入るたびに開発環境が自動で読み込まれます。
 
-他の flake からは `lib.mkAuth { inherit pkgs; }` で利用側のパッケージセットを渡せます。テスト用 Java を指定する引数 `checkJdk` の既定値は `pkgs.jdk25` です。ゲーム起動時の Java はランチャーが指定します。
+他の flake からは `lib.mkAuth { inherit pkgs; }` を使って、利用側のパッケージセットでビルドできます。省略可能な引数 `checkJdk` でテストに使う Java を指定でき、デフォルトは `pkgs.jdk25` です。ゲーム起動時に使う Java はランチャー側が指定します。
 
-**CI** ワークフローでは、静的解析（`ruff`・`pyright`・`nixfmt`・`statix`・`deadnix`・`actionlint`・`zizmor`）、Nix パッケージ検証に加え、Ubuntu 上で架空のアカウントを使い、認証応答の処理、実際の Java プロセスへの引き渡し、Xvfb 上の Zenity、専用 D-Bus セッション内の一時キーリングを検証します。[CI ワークフローを見る](.github/workflows/ci.yml)
+**CI** ワークフローでは、静的解析（`ruff`、`pyright`、`nixfmt`、`statix`、`deadnix`、`actionlint`、`zizmor`）と Nix パッケージの検証に加え、Ubuntu 上で模擬アカウントを使ったテストを実行します。このテストでは、Microsoft および Minecraft からの応答処理、実際の Java プロセスへの引き渡し、Xvfb 上での Zenity 動作、専用 D-Bus セッション上の一時キーリングとの連携を検証しています。詳細は [CI ワークフロー](.github/workflows/ci.yml) を参照してください。
 
 ## 派生元
 
-[Nixcraft の client-auth.py（fd933a2）](https://github.com/loystonpais/nixcraft/blob/fd933a2806fbc8c1627018a80489964d618b0c2c/nix/client-auth/client-auth.py)にキーリング保存と Java 起動の変更を取り込んで独立させました。Microsoft・Xbox・Minecraft の認証仕様が変わった際は上流と照合してください。[GPL-3.0-only ライセンス](LICENSE)
+このヘルパーは [Nixcraft の client-auth.py（fd933a2）](https://github.com/loystonpais/nixcraft/blob/fd933a2806fbc8c1627018a80489964d618b0c2c/nix/client-auth/client-auth.py) をベースに、キーリングへの保存や保護された Java 起動処理といった独自変更を加えて派生させたものです。フォークを保守する際は、上流における Microsoft・Xbox・Minecraft の認証まわりの変更を確認してください。このコードは [GPL-3.0-only](LICENSE) ライセンスのもとで配布されています。
