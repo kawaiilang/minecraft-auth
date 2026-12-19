@@ -38,4 +38,5 @@ ignore = [
 pythonVersion = "3.10"
 typeCheckingMode = "standard"
 include = ["minecraft_auth.py", "tests"]
+strict = ["tests/gui.py", "tests/keyring.py", "tests/test_auth.py"]
 reportMissingTypeStubs = "none"
