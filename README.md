@@ -48,10 +48,11 @@ The optional `checkJdk` argument selects the Java used in tests and defaults
 to `pkgs.jdk25`. The launcher supplies Java when starting a game.
 
 The **CI** workflow runs static checks (`ruff`, `pyright`, `nixfmt`, `statix`,
-`deadnix`, `actionlint`, `zizmor`), Nix package checks, and Ubuntu tests with
+`deadnix`, `actionlint` with ShellCheck, `zizmor`), Nix package checks, and Ubuntu tests with
 synthetic accounts exercising Microsoft and Minecraft response handling, a real
 Java process, Zenity under Xvfb, and a temporary keyring on a private D-Bus
-session. [See the CI workflow](.github/workflows/ci.yml).
+session. See the [CI workflow](.github/workflows/ci.yml) and
+[how to run individual checks or the full suite](docs/engineering/ci.md).
 
 ## Origin
 

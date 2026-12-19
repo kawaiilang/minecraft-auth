@@ -31,7 +31,7 @@ Linux ユーザーごとに 1 つのアカウントを登録できます。デ�
 
 他の flake からは `lib.mkAuth { inherit pkgs; }` を使って、利用側のパッケージセットでビルドできます。省略可能な引数 `checkJdk` でテストに使う Java を指定でき、デフォルトは `pkgs.jdk25` です。ゲーム起動時に使う Java はランチャー側が指定します。
 
-**CI** ワークフローでは、静的解析（`ruff`、`pyright`、`nixfmt`、`statix`、`deadnix`、`actionlint`、`zizmor`）と Nix パッケージの検証に加え、Ubuntu 上で模擬アカウントを使ったテストを実行します。このテストでは、Microsoft および Minecraft からの応答処理、実際の Java プロセスへの引き渡し、Xvfb 上での Zenity 動作、専用 D-Bus セッション上の一時キーリングとの連携を検証しています。詳細は [CI ワークフロー](.github/workflows/ci.yml) を参照してください。
+**CI** ワークフローでは、静的解析（`ruff`、`pyright`、`nixfmt`、`statix`、`deadnix`、ShellCheck 付きの `actionlint`、`zizmor`）と Nix パッケージの検証に加え、Ubuntu 上で模擬アカウントを使ったテストを実行します。このテストでは、Microsoft および Minecraft からの応答処理、実際の Java プロセスへの引き渡し、Xvfb 上での Zenity 動作、専用 D-Bus セッション上の一時キーリングとの連携を検証しています。詳細は [CI ワークフロー](.github/workflows/ci.yml) と [個別検査と全体検査の実行手順](docs/engineering/ci-jp.md) を参照してください。
 
 ## 派生元
 
