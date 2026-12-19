@@ -4,6 +4,8 @@
 # Forked 2026-11-24 with Secret Service storage and protected Java launch.
 """Authenticate Minecraft Java accounts and launch with GNOME Keyring credentials."""
 
+from __future__ import annotations
+
 import argparse
 import fcntl
 import json
@@ -17,8 +19,9 @@ import time
 import urllib.error
 import urllib.parse
 import urllib.request
+from collections.abc import Generator
 from contextlib import contextmanager
-from typing import Any
+from typing import Any, Literal, NoReturn, TypedDict, cast
 
 import secretstorage
 import secretstorage.exceptions
@@ -93,7 +96,7 @@ def _http_request(
         ) from None
 
 
-def _device_code_login(ui) -> tuple[str, str]:
+def _device_code_login(ui: Interface) -> tuple[str, str]:
     """Initiate Microsoft Live OAuth Device Flow and poll until authorization succeeds."""
     code_status, code_res, _, headers = _http_request(
         "https://login.live.com/oauth20_connect.srf",
@@ -310,11 +313,11 @@ class LoginRequired(Exception):
 
 
 class Interface:
-    def __init__(self, gui=False):
+    def __init__(self, gui: bool = False) -> None:
         self.gui = gui
         self.progress: subprocess.Popen[str] | None = None
 
-    def message(self, text, error=False):
+    def message(self, text: str, error: bool = False) -> None:
         if self.gui:
             subprocess.run(  # noqa: S603
                 [
@@ -334,7 +337,7 @@ class Interface:
         else:
             print(text, file=sys.stderr if error else sys.stdout)
 
-    def device(self, uri, code):
+    def device(self, uri: str, code: str) -> None:
         # Display the short-lived code locally, never put it in process arguments.
         text = f"Open {uri}\nEnter code: {code}\nWaiting for Microsoft authorization…"
         if self.gui:
@@ -366,18 +369,18 @@ class Interface:
         else:
             print(text, file=sys.stderr)
 
-    def wait(self, seconds):
+    def wait(self, seconds: float) -> None:
         self.check_cancelled()
         deadline = time.monotonic() + seconds
         while time.monotonic() < deadline:
             self.check_cancelled()
             time.sleep(min(0.2, max(0, deadline - time.monotonic())))
 
-    def check_cancelled(self):
+    def check_cancelled(self) -> None:
         if self.progress is not None and self.progress.poll() is not None:
             raise Cancelled()
 
-    def finish(self):
+    def finish(self) -> None:
         if self.progress is not None:
             if self.progress.poll() is None:
                 self.progress.terminate()
@@ -388,7 +391,7 @@ class Interface:
 
 
 @contextmanager
-def account_lock():
+def account_lock() -> Generator[None, None, None]:
     runtime = os.environ.get("XDG_RUNTIME_DIR", "")
     if not os.path.isabs(runtime):
         raise AuthError(
@@ -430,7 +433,17 @@ def account_lock():
         os.close(fd)
 
 
-def validate_record(record):
+class AccountRecord(TypedDict):
+    # The existing schema check accepts JSON numbers equal to 1.
+    schema: int | float
+    refresh_token: str
+    mc_token: str
+    expires_at: int
+    username: str
+    uuid: str
+
+
+def validate_record(record: object) -> AccountRecord:
     if not isinstance(record, dict) or record.get("schema") != 1:
         raise AuthError(
             "The saved Minecraft account is invalid. Log out and sign in again."
@@ -451,14 +464,15 @@ def validate_record(record):
         raise AuthError(
             "The saved Minecraft session is invalid. Log out and sign in again."
         )
-    return record
+    # The checks above cover the required fields. Preserve any additional keys.
+    return cast(AccountRecord, record)
 
 
 class AccountStore:
     # These attributes identify saved accounts across application renames.
     attributes = {"application": "minecraft-personal", "slot": "default"}
 
-    def __init__(self, unlock=True):
+    def __init__(self, unlock: bool = True) -> None:
         self.connection = secretstorage.dbus_init()
         # Do not create a collection or silently choose the session collection.
         try:
@@ -480,10 +494,10 @@ class AccountStore:
             if self.collection.unlock() or self.collection.is_locked():
                 raise Cancelled()
 
-    def close(self):
+    def close(self) -> None:
         self.connection.close()
 
-    def _items(self):
+    def _items(self) -> list[secretstorage.Item]:
         if self.collection.is_locked():
             raise AuthError("The GNOME keyring is locked.")
         items = list(self.collection.search_items(self.attributes))
@@ -493,7 +507,7 @@ class AccountStore:
             )
         return items
 
-    def load(self):
+    def load(self) -> AccountRecord | None:
         items = self._items()
         if not items:
             return None
@@ -505,7 +519,7 @@ class AccountStore:
             ) from None
         return validate_record(record)
 
-    def save(self, record):
+    def save(self, record: AccountRecord) -> None:
         validate_record(record)
         data = json.dumps(record).encode()
         items = self._items()
@@ -525,12 +539,14 @@ class AccountStore:
                 "The keyring did not confirm the credential update. Launch has been stopped."
             )
 
-    def delete(self):
+    def delete(self) -> None:
         for item in self._items():
             item.delete()
 
 
-def profile_record(refresh_token, result):
+def profile_record(
+    refresh_token: str, result: tuple[str, int, str, str]
+) -> AccountRecord:
     token, expires_in, username, uuid = result
     return validate_record(
         {
@@ -544,7 +560,9 @@ def profile_record(refresh_token, result):
     )
 
 
-def login(store, ui, expected_uuid=None):
+def login(
+    store: AccountStore, ui: Interface, expected_uuid: str | None = None
+) -> AccountRecord:
     try:
         access, refresh = _device_code_login(ui)
         record = profile_record(refresh, _exchange_for_minecraft_chain(access))
@@ -559,7 +577,7 @@ def login(store, ui, expected_uuid=None):
         ui.finish()
 
 
-def credentials(store, ui):
+def credentials(store: AccountStore, ui: Interface) -> AccountRecord:
     record = store.load()
     if record is None:
         return login(store, ui)
@@ -588,10 +606,15 @@ def credentials(store, ui):
     except LoginRequired:
         return login(store, ui, expected_uuid=record["uuid"])
     # Refresh rotation is committed before any downstream request can fail.
-    record = {**record, "refresh_token": refresh, "mc_token": "", "expires_at": 0}
-    store.save(record)
+    rotated: AccountRecord = {
+        **record,
+        "refresh_token": refresh,
+        "mc_token": "",
+        "expires_at": 0,
+    }
+    store.save(rotated)
     updated = profile_record(refresh, _exchange_for_minecraft_chain(access))
-    if updated["uuid"] != record["uuid"]:
+    if updated["uuid"] != rotated["uuid"]:
         raise AuthError(
             "The refreshed Minecraft profile changed account. Log out and sign in again."
         )
@@ -599,7 +622,7 @@ def credentials(store, ui):
     return updated
 
 
-def java_argument(value):
+def java_argument(value: str) -> str:
     if "\0" in value:
         raise AuthError("A launch argument contains a NUL character.")
     # Java launcher argfile quoting, not shell quoting.
@@ -614,7 +637,7 @@ def java_argument(value):
     )
 
 
-def launch_java(command, record):
+def launch_java(command: list[str], record: AccountRecord) -> NoReturn:
     if not command or not os.path.isabs(command[0]):
         raise AuthError("The launcher must supply an absolute Java executable.")
     if any(
@@ -654,7 +677,7 @@ def launch_java(command, record):
         os.close(fd)
 
 
-def choose_action():
+def choose_action() -> Literal["status", "login", "logout"]:
     result = subprocess.run(  # noqa: S603
         [
             ZENITY,
@@ -680,12 +703,17 @@ def choose_action():
     )
     if result.returncode != 0:
         raise Cancelled()
-    if result.stdout.strip() not in ("status", "login", "logout"):
+    action = result.stdout.strip()
+    if action not in ("status", "login", "logout"):
         raise Cancelled()
-    return result.stdout.strip()
+    return action
 
 
-def run_action(action, ui, command):
+def run_action(
+    action: Literal["status", "login", "logout", "launch"],
+    ui: Interface,
+    command: list[str],
+) -> None:
     record = None
     with account_lock():
         store = AccountStore(unlock=action != "status")
@@ -723,7 +751,7 @@ def run_action(action, ui, command):
         launch_java(command, record)
 
 
-def main():
+def main() -> int:
     parser = argparse.ArgumentParser(
         prog="minecraft-auth",
         description="Microsoft authentication for Minecraft Java Edition using GNOME Keyring",

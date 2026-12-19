@@ -1,5 +1,7 @@
 """Tests for minecraft-auth using synthetic credentials and network responses."""
 
+from __future__ import annotations
+
 import contextlib
 import copy
 import importlib.util
@@ -10,8 +12,13 @@ import tempfile
 import time
 import unittest
 from pathlib import Path
-from typing import Any
+from typing import TYPE_CHECKING, Any, NoReturn
 from unittest.mock import Mock, patch
+
+if TYPE_CHECKING:
+    from minecraft_auth import AccountRecord
+
+DeviceResponse = tuple[int, dict[str, str | int], bytes, dict[str, str]]
 
 spec = importlib.util.spec_from_file_location("auth", os.environ["AUTH_MODULE"])
 assert spec is not None and spec.loader is not None
@@ -22,7 +29,7 @@ REFRESH = "SYNTHETIC_REFRESH_TOKEN_DO_NOT_LOG"
 UUID = "1234567890abcdef1234567890abcdef"
 
 
-def record(expired=False):
+def record(expired: bool = False) -> AccountRecord:
     return {
         "schema": 1,
         "refresh_token": REFRESH,
@@ -34,46 +41,46 @@ def record(expired=False):
 
 
 class Store:
-    def __init__(self, value=None):
+    def __init__(self, value: AccountRecord | None = None) -> None:
         self.value = copy.deepcopy(value)
-        self.writes = []
+        self.writes: list[AccountRecord] = []
 
-    def load(self):
+    def load(self) -> AccountRecord | None:
         return copy.deepcopy(self.value)
 
-    def save(self, value):
+    def save(self, value: AccountRecord) -> None:
         self.value = copy.deepcopy(value)
         self.writes.append(copy.deepcopy(value))
 
 
 class Interface:
-    def __init__(self):
-        self.shown = []
-        self.waits = []
+    def __init__(self) -> None:
+        self.shown: list[tuple[str, str]] = []
+        self.waits: list[float] = []
         self.finished = False
 
-    def device(self, uri, code):
+    def device(self, uri: str, code: str) -> None:
         self.shown.append((uri, code))
 
-    def wait(self, seconds):
+    def wait(self, seconds: float) -> None:
         self.waits.append(seconds)
 
-    def finish(self):
+    def finish(self) -> None:
         self.finished = True
 
-    def check_cancelled(self):
+    def check_cancelled(self) -> None:
         pass
 
 
 class AuthenticationTests(unittest.TestCase):
-    def setUp(self):
+    def setUp(self) -> None:
         self.network = patch.object(
             auth, "_http_request", side_effect=AssertionError("Unexpected network call")
         )
         self.network.start()
         self.addCleanup(self.network.stop)
 
-    def test_first_login_stores_only_after_profile_validation(self):
+    def test_first_login_stores_only_after_profile_validation(self) -> None:
         store, ui = Store(), Interface()
         with (
             patch.object(
@@ -89,7 +96,34 @@ class AuthenticationTests(unittest.TestCase):
         self.assertEqual(len(store.writes), 1)
         self.assertTrue(ui.finished)
 
-    def test_login_cancel_and_mismatched_reauthentication_preserve_account(self):
+    def test_record_validation_preserves_extra_fields_and_checks_session(self) -> None:
+        saved = {**record(), "extra": "preserved"}
+        self.assertIs(auth.validate_record(saved), saved)
+        for key in (
+            "schema",
+            "refresh_token",
+            "mc_token",
+            "expires_at",
+            "username",
+            "uuid",
+        ):
+            with self.subTest(missing=key), self.assertRaises(auth.AuthError):
+                auth.validate_record({k: v for k, v in saved.items() if k != key})
+
+    def test_duplicate_items_stop_before_reading_secrets(self) -> None:
+        store = object.__new__(auth.AccountStore)
+        store.collection = Mock()
+        store.collection.is_locked.return_value = False
+        items = [Mock(), Mock()]
+        store.collection.search_items.return_value = items
+        with self.assertRaises(auth.AuthError):
+            store.load()
+        for item in items:
+            item.get_secret.assert_not_called()
+
+    def test_login_cancel_and_mismatched_reauthentication_preserve_account(
+        self,
+    ) -> None:
         store, ui = Store(record()), Interface()
         with patch.object(auth, "_device_code_login", side_effect=auth.Cancelled):
             with self.assertRaises(auth.Cancelled):
@@ -107,10 +141,10 @@ class AuthenticationTests(unittest.TestCase):
                 auth.login(store, ui, expected_uuid=UUID)
         self.assertEqual(store.load(), record())
 
-    def test_rotation_is_saved_before_downstream_failure(self):
+    def test_rotation_is_saved_before_downstream_failure(self) -> None:
         store = Store(record(expired=True))
 
-        def downstream(_):
+        def downstream(_: str) -> NoReturn:
             assert store.value is not None
             self.assertEqual(store.value["refresh_token"], "rotated")
             self.assertEqual(store.value["mc_token"], "")
@@ -127,7 +161,7 @@ class AuthenticationTests(unittest.TestCase):
         assert store.value is not None
         self.assertEqual(store.value["refresh_token"], "rotated")
 
-    def test_secret_write_failure_stops_downstream_and_launch(self):
+    def test_secret_write_failure_stops_downstream_and_launch(self) -> None:
         store = Store(record(expired=True))
         with (
             patch.object(
@@ -140,7 +174,7 @@ class AuthenticationTests(unittest.TestCase):
                 auth.credentials(store, Interface())
             exchange.assert_not_called()
 
-    def test_refresh_and_valid_cached_session(self):
+    def test_refresh_and_valid_cached_session(self) -> None:
         store = Store(record(expired=True))
         with (
             patch.object(
@@ -162,8 +196,9 @@ class AuthenticationTests(unittest.TestCase):
                 auth.credentials(store, Interface())["username"], "Renamed"
             )
 
-    def test_transient_failure_preserves_credentials_without_relogin(self):
-        for failure in [auth.AuthError("network"), OSError("network")]:
+    def test_transient_failure_preserves_credentials_without_relogin(self) -> None:
+        failures: list[Exception] = [auth.AuthError("network"), OSError("network")]
+        for failure in failures:
             store = Store(record(expired=True))
             with (
                 patch.object(auth, "_refresh_microsoft_token", side_effect=failure),
@@ -174,7 +209,7 @@ class AuthenticationTests(unittest.TestCase):
                 login.assert_not_called()
             self.assertFalse(store.writes)
 
-    def test_revoked_refresh_requires_same_account_reauthentication(self):
+    def test_revoked_refresh_requires_same_account_reauthentication(self) -> None:
         store = Store(record(expired=True))
         with (
             patch.object(
@@ -185,7 +220,7 @@ class AuthenticationTests(unittest.TestCase):
             auth.credentials(store, Interface())
             self.assertEqual(login.call_args.kwargs, {"expected_uuid": UUID})
 
-    def test_http_errors_never_echo_response_secrets(self):
+    def test_http_errors_never_echo_response_secrets(self) -> None:
         calls = [
             lambda: auth._device_code_login(Interface()),
             lambda: auth._refresh_microsoft_token(REFRESH),
@@ -207,8 +242,8 @@ class AuthenticationTests(unittest.TestCase):
                 self.assertNotIn(TOKEN, str(caught.exception))
                 self.assertNotIn(REFRESH, str(caught.exception))
 
-    def test_device_pending_slowdown_success_and_expiry(self):
-        initiation = (
+    def test_device_pending_slowdown_success_and_expiry(self) -> None:
+        initiation: DeviceResponse = (
             200,
             {
                 "device_code": "private-device",
@@ -220,7 +255,7 @@ class AuthenticationTests(unittest.TestCase):
             {},
         )
         ui = Interface()
-        replies = [
+        replies: list[DeviceResponse] = [
             initiation,
             (400, {"error": "authorization_pending"}, b"", {}),
             (400, {"error": "slow_down"}, b"", {}),
@@ -238,12 +273,14 @@ class AuthenticationTests(unittest.TestCase):
                 with self.assertRaises(auth.AuthError):
                     auth._device_code_login(Interface())
         ui = Interface()
-        ui.wait = lambda seconds: (_ for _ in ()).throw(auth.Cancelled())
-        with patch.object(auth, "_http_request", return_value=initiation):
+        with (
+            patch.object(ui, "wait", side_effect=auth.Cancelled),
+            patch.object(auth, "_http_request", return_value=initiation),
+        ):
             with self.assertRaises(auth.Cancelled):
                 auth._device_code_login(ui)
 
-    def test_main_sanitizes_unexpected_errors_and_status_does_not_login(self):
+    def test_main_sanitizes_unexpected_errors_and_status_does_not_login(self) -> None:
         for failure in [
             OSError(TOKEN),
             ValueError(REFRESH),
@@ -259,7 +296,9 @@ class AuthenticationTests(unittest.TestCase):
             self.assertNotIn(TOKEN, output.getvalue())
             self.assertNotIn(REFRESH, output.getvalue())
 
-    def test_invalid_stored_json_reports_recovery_without_exposing_contents(self):
+    def test_invalid_stored_json_reports_recovery_without_exposing_contents(
+        self,
+    ) -> None:
         store = object.__new__(auth.AccountStore)
         for payload in [TOKEN.encode(), b"\xff" + REFRESH.encode()]:
             with self.subTest(
@@ -277,7 +316,7 @@ class AuthenticationTests(unittest.TestCase):
                 item.delete.assert_not_called()
                 item.set_secret.assert_not_called()
 
-    def test_lock_prevents_parallel_mutations_and_releases_after_error(self):
+    def test_lock_prevents_parallel_mutations_and_releases_after_error(self) -> None:
         with (
             tempfile.TemporaryDirectory() as runtime,
             patch.dict(os.environ, {"XDG_RUNTIME_DIR": runtime}),
@@ -304,7 +343,7 @@ class AuthenticationTests(unittest.TestCase):
                 with auth.account_lock():
                     pass
 
-    def test_java_argfile_handoff_and_exit_code(self):
+    def test_java_argfile_handoff_and_exit_code(self) -> None:
         # The child execs the actual packaged Java; no token is a process argument.
         args = [
             os.environ["AUTH_JAVA"],
@@ -322,7 +361,7 @@ class AuthenticationTests(unittest.TestCase):
             os._exit(9)
         self.assertEqual(os.waitstatus_to_exitcode(os.waitpid(pid, 0)[1]), 23)
 
-    def test_authentication_args_cannot_be_injected(self):
+    def test_authentication_args_cannot_be_injected(self) -> None:
         for argument in ["--accessToken", "--username=Other", "--uuid=anything"]:
             with self.assertRaises(auth.AuthError):
                 auth.launch_java(["/not-run/java", argument], record())
