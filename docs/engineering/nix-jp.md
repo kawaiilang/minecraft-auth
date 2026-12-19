@@ -16,7 +16,7 @@ Nix の評価・ビルドをログイン、実キーリング、ゲーム・利�
 
 ## 3. 検証
 
-承認済みのコード・パッケージ変更では該当する検査を選び、プラットフォーム、SHA、結果を記録する。リポジトリルートの開発シェル（nix develop）での既存 lint コマンドには次がある。
+承認済みのコード・パッケージ変更では該当する検査を選び、プラットフォーム、SHA、結果を記録する。Python と Nix のツールはリポジトリルートの開発シェル（`nix develop`）で実行する。
 
 ```sh
 ruff check .
@@ -25,11 +25,11 @@ pyright --pythonpath "$(command -v python3)"
 nixfmt --check flake.nix package.nix
 statix check .
 deadnix --fail flake.nix package.nix
-actionlint .github/workflows/*.yml
-zizmor --offline .github
 ```
 
-意図的な Nix の整形には nix fmt を用い、無関係な整形差分を避ける。[flake.nix](../../flake.nix) の `checks.<system>.default` は合成認証・実 Java probe、Xvfb GUI、専用 D-Bus キーリング試験付きのパッケージをビルドし、`checks.<system>.lint` は静的検査を実行する。既存の全体ゲートは次のとおり。
+意図的な Nix の整形には `nix fmt` を用い、無関係な整形差分を避ける。[flake.nix](../../flake.nix) の `checks.<system>.lint` は `lint-python`、`lint-nix`、`lint-workflows` に依存する。両拡張子のワークフローは `lint-workflows` で actionlint、固定した ShellCheck、オフラインの zizmor を使って検査する。個別コマンドと fileset は [CI 検査](ci-jp.md) を参照する。
+
+`checks.<system>.default` は合成認証、実 Java probe、Xvfb GUI、専用 D-Bus キーリングの試験付きパッケージをビルドする。ローカルの全体検査と配布コマンドの確認には次を使う。
 
 ```sh
 nix flake check --no-update-lock-file --print-build-logs

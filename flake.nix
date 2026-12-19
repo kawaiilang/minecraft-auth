@@ -19,21 +19,31 @@
       lintTools =
         pkgs:
         let
-          python = pkgs.python3.withPackages (packages: [ packages.secretstorage ]);
-        in
-        {
-          inherit python;
-          packages = [
-            python
+          pythonEnv = pkgs.python3.withPackages (packages: [ packages.secretstorage ]);
+          python = [
+            pythonEnv
             pkgs.ruff
             pkgs.pyright
+          ];
+          nix = [
             pkgs.nixfmt
             pkgs.statix
             pkgs.deadnix
+          ];
+          workflows = [
             pkgs.actionlint
             pkgs.shellcheck
             pkgs.zizmor
           ];
+        in
+        {
+          inherit
+            pythonEnv
+            python
+            nix
+            workflows
+            ;
+          packages = python ++ nix ++ workflows;
         };
     in
     {
@@ -59,32 +69,62 @@
         let
           pkgs = nixpkgs.legacyPackages.${system};
           tools = lintTools pkgs;
-          lintSrc = pkgs.lib.fileset.toSource {
-            root = ./.;
-            fileset = pkgs.lib.fileset.unions [
-              ./.github
-              ./flake.nix
-              ./minecraft_auth.py
-              ./package.nix
-              ./pyproject.toml
-              ./tests
-            ];
-          };
+          mkLint =
+            name: files: script:
+            let
+              src = pkgs.lib.fileset.toSource {
+                root = ./.;
+                fileset = pkgs.lib.fileset.unions files;
+              };
+            in
+            pkgs.runCommand "minecraft-auth-lint-${name}" { nativeBuildInputs = tools.${name}; } ''
+              export HOME="$TMPDIR"
+              cd ${src}
+              ${script}
+              touch "$out"
+            '';
+          lint-python =
+            mkLint "python"
+              [
+                ./pyproject.toml
+                ./minecraft_auth.py
+                ./tests
+              ]
+              ''
+                export RUFF_CACHE_DIR="$TMPDIR/ruff-cache"
+                ruff check .
+                ruff format --check .
+                pyright --pythonpath ${pkgs.lib.getExe tools.pythonEnv}
+              '';
+          lint-nix =
+            mkLint "nix"
+              [
+                ./flake.nix
+                ./package.nix
+              ]
+              ''
+                nixfmt --check flake.nix package.nix
+                statix check .
+                deadnix --fail flake.nix package.nix
+              '';
+          lint-workflows = mkLint "workflows" [ ./.github ] ''
+            shopt -s nullglob dotglob
+            workflows=(.github/workflows/*.yml .github/workflows/*.yaml)
+            if (( ''${#workflows[@]} == 0 )); then
+              echo "No workflow files found in .github/workflows" >&2
+              exit 1
+            fi
+            actionlint -shellcheck ${pkgs.lib.getExe pkgs.shellcheck} "''${workflows[@]}"
+            zizmor --offline .github
+          '';
         in
         {
           inherit (self.packages.${system}) default;
-          lint = pkgs.runCommand "minecraft-auth-lint" { nativeBuildInputs = tools.packages; } ''
-            export HOME="$TMPDIR"
-            export RUFF_CACHE_DIR="$TMPDIR/ruff-cache"
-            cd ${lintSrc}
-            ruff check .
-            ruff format --check .
-            pyright --pythonpath ${pkgs.lib.getExe tools.python}
-            nixfmt --check flake.nix package.nix
-            statix check .
-            deadnix --fail flake.nix package.nix
-            actionlint .github/workflows/*.yml
-            zizmor --offline .github
+          inherit lint-python lint-nix lint-workflows;
+          lint = pkgs.runCommand "minecraft-auth-lint" { } ''
+            test -e ${lint-python}
+            test -e ${lint-nix}
+            test -e ${lint-workflows}
             touch "$out"
           '';
         }

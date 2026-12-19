@@ -16,7 +16,7 @@ Keep Nix evaluation/build independent of login, real keyrings and game/user file
 
 ## 3. Verification
 
-For an approved code/package change, select relevant checks and record platform, SHA and result. From the repository root, in the development shell (nix develop), the existing lint commands include:
+For an approved code/package change, select relevant checks and record platform, SHA and result. Run Python and Nix tools from the repository root in the development shell (`nix develop`).
 
 ```sh
 ruff check .
@@ -25,11 +25,11 @@ pyright --pythonpath "$(command -v python3)"
 nixfmt --check flake.nix package.nix
 statix check .
 deadnix --fail flake.nix package.nix
-actionlint .github/workflows/*.yml
-zizmor --offline .github
 ```
 
-Use nix fmt for intentional Nix formatting; avoid unrelated formatting churn. In [flake.nix](../../flake.nix), `checks.<system>.default` builds the package with synthetic auth/real Java probe, Xvfb GUI and private D-Bus keyring tests; `checks.<system>.lint` runs the static checks. The full existing gate is:
+Use `nix fmt` for intentional Nix formatting and avoid unrelated formatting churn. In [flake.nix](../../flake.nix), `checks.<system>.lint` depends on `lint-python`, `lint-nix` and `lint-workflows`. Use `lint-workflows` to check both workflow extensions with actionlint, the pinned ShellCheck and offline zizmor. See [CI checks](ci.md) for individual commands and filesets.
+
+`checks.<system>.default` builds the package with synthetic authentication, a real Java probe, Xvfb GUI and private D-Bus keyring tests. The following commands run the full local suite and check the packaged CLI.
 
 ```sh
 nix flake check --no-update-lock-file --print-build-logs

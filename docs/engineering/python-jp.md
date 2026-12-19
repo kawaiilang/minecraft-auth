@@ -31,10 +31,10 @@ English: [English](python.md)
 | 変更する責務 | 確認・拡張する既存の試験 |
 | --- | --- |
 | 認証応答、ポーリング、エラー処理 | tests/test_auth.py：device pending・slowdown・期限切れ、HTTP エラーの秘匿、予期しないエラーの無害化 |
-| 保存、プロファイル、更新判定 | tests/test_auth.py：初回検証、キャンセル・不一致、後段失敗前の rotation、保存失敗、キャッシュ、一時失敗・失効時の更新。tests/keyring.py：使い捨て永続キーリング、rotation 後の単一項目、ロック状態、平文フォールバック禁止（重複拒否を変更する場合は明示的な拒否試験を追加） |
+| 保存、プロファイル、更新判定 | tests/test_auth.py では必須フィールドと追加フィールド、モックのコレクションでの重複拒否、初回検証、キャンセル・不一致、後段失敗前の rotation、保存失敗、キャッシュ、一時失敗・失効時の更新を確認する。tests/keyring.py では使い捨て永続キーリング、rotation 後の単一項目、ロック状態、平文フォールバック禁止を確認する。 |
 | ロック、起動、引用処理 | tests/test_auth.py：ロックと解放、実 Java 引数・終了コードの probe、上書き拒否。tests/ArgumentProbe.java |
 | デスクトップ表示とキャンセル | Xvfb 下の tests/gui.py。合成入力のみ |
 
 正常・拒否入力、欠落・誤った型、有効期限の境界、キャンセル、保存前後の失敗、リソース解放をレビューする。モックの成功経路だけでなく影響する経路を試験する。新しい試験は合成データを使い、環境、ネットワーク、認証情報の保存先を隔離する。既存の試験範囲と追加提案を区別する。
 
-Ruff は py310（E/F/I/UP/B/S、既存の限定的な例外）、Pyright standard は Python 3.10、minecraft_auth.py と tests が対象。新しいソース・試験を検査設定や Nix fileset に含める。無関係な変更で広域緩和や strict への強制移行を行わない。[Nix の設計とレビュー](nix-jp.md) のリポジトリ検査を使う。実アカウント・プラットフォーム・GUI など未実施の検証は未確認と明記する。
+Ruff は py310（E/F/I/UP/B/S/ANN、既存の限定的な例外）を対象とする。Pyright は Python 3.10 で `minecraft_auth.py` と `tests` に standard を適用し、`tests/gui.py`、`tests/keyring.py`、`tests/test_auth.py` に strict を適用する。新しいソース・試験を検査設定や Nix fileset に含める。無関係な変更で全体設定を変えない。[CI 検査](ci-jp.md) と [Nix の設計とレビュー](nix-jp.md) を参照する。実アカウント・プラットフォーム・GUI など未実施の検証は未確認と明記する。

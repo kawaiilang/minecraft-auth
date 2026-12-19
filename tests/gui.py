@@ -33,15 +33,22 @@ finally:
     ui.finish()
 
 
-def check_message(args, **kwargs):
-    text = kwargs.pop("input")
-    kwargs.pop("check")
-    kwargs["stdin"] = subprocess.PIPE
-    kwargs["stderr"] = subprocess.PIPE
-    child = subprocess.Popen(args, **kwargs)
+def check_message(
+    args: list[str],
+    *,
+    input: str,
+    text: bool,
+    stdout: int,
+    stderr: int,
+    check: bool,
+) -> subprocess.CompletedProcess[str]:
+    assert text and not check and stderr == subprocess.DEVNULL
+    child = subprocess.Popen(
+        args, stdin=subprocess.PIPE, stdout=stdout, stderr=subprocess.PIPE, text=text
+    )
     try:
         assert child.stdin is not None and child.stderr is not None
-        child.stdin.write(text)
+        child.stdin.write(input)
         child.stdin.close()
         time.sleep(0.5)
         assert child.poll() is None, (

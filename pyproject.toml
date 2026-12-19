@@ -21,7 +21,7 @@ py-modules = ["minecraft_auth"]
 target-version = "py310"
 
 [tool.ruff.lint]
-select = ["E", "F", "I", "UP", "B", "S"]
+select = ["E", "F", "I", "UP", "B", "S", "ANN"]
 ignore = [
   "E501",
 ]
@@ -38,4 +38,5 @@ ignore = [
 pythonVersion = "3.10"
 typeCheckingMode = "standard"
 include = ["minecraft_auth.py", "tests"]
+strict = ["tests/gui.py", "tests/keyring.py", "tests/test_auth.py"]
 reportMissingTypeStubs = "none"
